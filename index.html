@@ -283,7 +283,7 @@
 
       <div class="d-grid gap-2">
         <button id="btn-register-device" class="btn btn-warning fw-bold btn-action d-none" onclick="registerDevice()">
-          <i class="fas fa-mobile-alt me-1"></i> Đăng ký & Khóa thiết bị này
+          <i class="fas fa-mobile-alt me-1"></i> Đăng ký thiết bị này
         </button>
 
         <button id="btn-do-checkin" class="btn btn-success fw-bold btn-action d-none" onclick="performCheckIn()">
@@ -318,15 +318,52 @@
       });
     }
 
+    // Tạo mã thiết bị cố định theo thông số phần cứng & hệ thống (ổn định giữa các trình duyệt/sự kiện)
     function getOrCreateDeviceKey() {
-      let deviceKey = localStorage.getItem('NLU_DEVICE_SECURE_KEY');
-      if (!deviceKey) {
-        const array = new Uint8Array(24);
-        window.crypto.getRandomValues(array);
-        deviceKey = 'DEV_' + Array.from(array, b => b.toString(16).padStart(2, '0')).join('');
-        localStorage.setItem('NLU_DEVICE_SECURE_KEY', deviceKey);
+      const getWebGLRenderer = () => {
+        try {
+          const canvas = document.createElement('canvas');
+          const gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
+          if (!gl) return 'no-webgl';
+          const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+          return dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : 'webgl-ok';
+        } catch (e) {
+          return 'webgl-err';
+        }
+      };
+
+      const w = Math.min(screen.width || 0, screen.height || 0);
+      const h = Math.max(screen.width || 0, screen.height || 0);
+
+      const rawTraits = [
+        navigator.platform || '',
+        navigator.hardwareConcurrency || '',
+        navigator.deviceMemory || '',
+        navigator.maxTouchPoints || '',
+        w + 'x' + h,
+        screen.colorDepth || '',
+        Intl.DateTimeFormat().resolvedOptions().timeZone || '',
+        navigator.language || '',
+        getWebGLRenderer()
+      ].join('|');
+
+      let h1 = 0xdeadbeef ^ rawTraits.length;
+      let h2 = 0x41c6ce57 ^ rawTraits.length;
+      for (let i = 0; i < rawTraits.length; i++) {
+        const ch = rawTraits.charCodeAt(i);
+        h1 = Math.imul(h1 ^ ch, 2654435761);
+        h2 = Math.imul(h2 ^ ch, 1597334677);
       }
-      return deviceKey;
+      h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+      h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+
+      const fpCode = 'FP_' + (h2 >>> 0).toString(16).padStart(8, '0') + (h1 >>> 0).toString(16).padStart(8, '0');
+
+      try {
+        localStorage.setItem('NLU_DEVICE_SECURE_KEY', fpCode);
+      } catch (e) {}
+
+      return fpCode;
     }
 
     function loadActiveEvent(showToast = false) {
@@ -382,8 +419,10 @@
     };
 
     function openAdminPage() {
-      window.open('admin.html', '_blank');
-    }
+  const isGas = location.hostname.includes('googleusercontent.com') || location.hostname.includes('script.google.com');
+  const targetUrl = isGas ? `${GAS_API_URL}?page=admin` : 'admin.html';
+  window.open(targetUrl, '_blank');
+}
 
     function verifyMSSV() {
       const mssv = document.getElementById('input-mssv').value.trim();
@@ -413,7 +452,7 @@
         const statusTitle = isReady ? 'Đã sẵn sàng điểm danh' : 'Chưa liên kết thiết bị';
         const statusDesc = isReady
           ? 'Thiết bị hợp lệ - bấm nút màu xanh bên dưới để điểm danh.'
-          : 'Hãy bấm nút màu vàng bên dưới để đăng ký và khóa máy này.';
+          : 'Hãy bấm nút màu vàng bên dưới để đăng ký thiết bị này.';
 
         box.className = 'mb-3';
         box.style.cssText = '';
@@ -471,13 +510,13 @@
 
     function registerDevice() {
       Swal.fire({
-        title: 'Xác nhận khóa thiết bị?',
-        html: `Bạn đang đăng ký chiếc điện thoại này cho MSSV <b>${currentStudent.mssv}</b> (${currentStudent.hoTen}).<br><small class="text-danger">Lưu ý: Sau khi khóa thiết bị này (thiết bị di động của bạn) thì những chương trình lần sau bạn cũng phải dùng thiết bị này để điểm danh, nếu muốn đổi thiết bị hãy liên hệ Admin qua Zalo <b>0914065660</b>.</small>`,
+        title: 'Xác nhận đăng ký thiết bị?',
+        html: `Bạn đang đăng ký chiếc điện thoại này cho MSSV <b>${currentStudent.mssv}</b> (${currentStudent.hoTen}).<br><small class="text-danger">Lưu ý: Sau khi đăng ký thiết bị này (thiết bị di động của bạn) thì những chương trình lần sau bạn cũng phải dùng thiết bị này để điểm danh, nếu muốn đổi thiết bị hãy liên hệ Admin qua Zalo <b>0914065660</b>.</small>`,
         icon: 'question',
         showCancelButton: true,
         confirmButtonColor: '#0f5132',
         cancelButtonColor: '#64748b',
-        confirmButtonText: 'Đồng ý khóa máy này',
+        confirmButtonText: 'Đồng ý đăng ký thiết bị này',
         cancelButtonText: 'Hủy'
       }).then((result) => {
         if (result.isConfirmed) {
