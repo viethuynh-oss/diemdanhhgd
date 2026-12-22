@@ -537,7 +537,7 @@
       <div class="col-xl-3 col-md-6">
         <div class="stat-card-modern stat-grad-orange">
           <div>
-            <div class="stat-card-title">THIẾT BỊ ĐÃ KHÓA</div>
+            <div class="stat-card-title">THIẾT BỊ ĐÃ ĐĂNG KÝ</div>
             <div class="stat-card-value" id="ad-stat-devices">0</div>
             <div class="stat-card-pill" id="ad-stat-devices-sub">Điện thoại định danh MSSV</div>
           </div>
@@ -796,10 +796,11 @@
                   <th>Khoảng cách GPS</th>
                   <th>Trạng thái</th>
                   <th>Lý do</th>
+                  <th>Thao tác</th>
                 </tr>
               </thead>
               <tbody id="filtered-attendance-table">
-                <tr><td colspan="9" class="text-center text-muted py-4">Vui lòng chọn chương trình ở ô phía trên để xem danh sách.</td></tr>
+                <tr><td colspan="10" class="text-center text-muted py-4">Vui lòng chọn chương trình ở ô phía trên để xem danh sách.</td></tr>
               </tbody>
             </table>
           </div>
@@ -973,8 +974,10 @@
     google.script.run.withSuccessHandler(url => { webAppBaseUrl = url; }).getWebAppUrl();
 
     function goToStudentPage() {
-      window.open('index.html', '_blank');
-    }
+  const isGas = location.hostname.includes('googleusercontent.com') || location.hostname.includes('script.google.com');
+  const targetUrl = isGas ? `${GAS_API_URL}?page=student` : 'index.html';
+  window.open(targetUrl, '_blank');
+}
 
     // ==============================================================
     // ĐĂNG NHẬP, GHI NHỚ PHIÊN & ĐĂNG XUẤT QUẢN TRỊ VIÊN
@@ -1618,7 +1621,7 @@
       if (!selectedMaSK) {
         successBadge.innerText = 'Thành công: 0';
         failBadge.innerText = 'Thất bại: 0';
-        tbody.innerHTML = '<tr><td colspan="9" class="text-center text-muted py-4">Vui lòng chọn chương trình ở ô phía trên để xem danh sách.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="10" class="text-center text-muted py-4">Vui lòng chọn chương trình ở ô phía trên để xem danh sách.</td></tr>';
         return;
       }
 
@@ -1640,9 +1643,11 @@
       });
 
       if (filtered.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="9" class="text-center text-muted py-4">Không có dữ liệu phù hợp với bộ lọc hiện tại.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="10" class="text-center text-muted py-4">Không có dữ liệu phù hợp với bộ lọc hiện tại.</td></tr>';
         return;
       }
+
+      const allowDelete = canDeleteAny();
 
       tbody.innerHTML = filtered.map((l, idx) => {
         const isOk = l.trangThai === 'Thành công';
@@ -1655,6 +1660,9 @@
         const reasonHtml = isOk 
           ? `<span class="text-success fw-semibold">${l.lyDo || 'Hợp lệ'}</span>` 
           : `<span class="text-danger fw-semibold">${l.lyDo || ''}</span>`;
+        const deleteCell = allowDelete
+          ? `<button type="button" class="btn btn-outline-danger btn-sm py-1 px-2" onclick="deleteAttendanceLog('${l.maSK}', '${l.mssv}', '${l.time}')" title="Xóa lượt điểm danh này"><i class="fas fa-trash"></i></button>`
+          : `<span class="badge bg-light text-muted border"><i class="fas fa-lock"></i></span>`;
 
         return `
           <tr>
@@ -1667,9 +1675,37 @@
             <td>${distBadge}</td>
             <td>${statusBadge}</td>
             <td>${reasonHtml}</td>
+            <td>${deleteCell}</td>
           </tr>
         `;
       }).join('');
+    }
+
+    function deleteAttendanceLog(maSK, mssv, timeStr) {
+      if (!canDeleteAny()) {
+        return toast('error', 'Từ chối thao tác', 'Tài khoản P1 không có quyền xóa lượt điểm danh!');
+      }
+      Swal.fire({
+        title: 'Xóa lượt điểm danh này?',
+        html: `MSSV: <b>${mssv}</b><br>Thời gian: <b>${timeStr}</b>`,
+        icon: 'warning',
+        showCancelButton: true,
+        confirmButtonColor: '#dc2626',
+        confirmButtonText: 'Xóa',
+        cancelButtonText: 'Hủy'
+      }).then(r => {
+        if (r.isConfirmed) {
+          Swal.fire({ title: 'Đang xóa...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+          google.script.run.withSuccessHandler(res => {
+            if (res && res.success) {
+              toast('success', 'Đã xóa', res.message);
+              loadAdminData();
+            } else {
+              toast('error', 'Lỗi', res ? res.message : 'Không thể xóa lượt điểm danh.');
+            }
+          }).adminDeleteAttendanceLog(maSK, mssv, timeStr, currentAdminRole);
+        }
+      });
     }
 
     function renderStatisticsCharts() {
@@ -2246,7 +2282,7 @@
               <td>${sv.khoa}</td>
               <td>
                 ${sv.hasDevice 
-                  ? '<span class="badge bg-success"><i class="fas fa-lock me-1"></i> Đã khóa thiết bị</span>' 
+                  ? '<span class="badge bg-success"><i class="fas fa-lock me-1"></i> Đã đăng ký thiết bị</span>' 
                   : '<span class="badge bg-warning text-dark">Chưa đăng ký máy</span>'}
               </td>
               <td>
@@ -2309,7 +2345,7 @@
       }
       Swal.fire({
         title: 'Xóa sạch toàn bộ dữ liệu?',
-        html: `Thao tác này sẽ xóa toàn bộ <b>Chương trình</b>, <b>Lịch sử điểm danh</b> và <b>Gỡ khóa thiết bị</b>!<br><br>
+        html: `Thao tác này sẽ xóa toàn bộ <b>Chương trình</b>, <b>Lịch sử điểm danh</b> và <b>Gỡ đăng ký thiết bị</b>!<br><br>
                <span class="text-danger small fw-bold">Để tiếp tục, vui lòng nhập mật khẩu của tài khoản <br>${currentAdminEmail}:</span>`,
         icon: 'warning',
         input: 'password',
